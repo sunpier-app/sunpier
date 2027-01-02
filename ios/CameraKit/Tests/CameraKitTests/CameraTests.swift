@@ -128,6 +128,11 @@ struct CameraTests {
             if id == .x30 {
                 let details = ShotDetails(try await camera.beginning(of: shots[0]))
                 #expect(details?.summary == ["1/60 s", "ƒ/2.8", "ISO 200", "7.1 mm"])
+                #expect(details?.hasFlash == false)
+                #expect(details?.compensation == 0)
+                let darker = try #require(ShotDetails(try await camera.beginning(of: shots[2]))?.compensation)
+                #expect(abs(darker + 2.0 / 3) < 0.001)
+                #expect(ShotDetails(try await camera.beginning(of: shots[1]))?.hasFlash == true)
                 let rows = details?.sections.flatMap(\.rows) ?? []
                 let known = Dictionary(rows.map { ($0.name, $0.value) }) { first, _ in first }
                 #expect(known["Film simulation"] == "Astia / Soft")

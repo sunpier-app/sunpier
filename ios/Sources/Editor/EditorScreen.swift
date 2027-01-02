@@ -22,6 +22,7 @@ struct EditorScreen: View {
     @State private var showsCurves = false
     @State private var hasLargeCurve = false
     @State private var channel = CurveChannel.all
+    @AppStorage("showsHistogram") private var showsHistogram = false
     @State private var saves = 0
     @Environment(EditClipboard.self) private var clipboard
     @Environment(\.isWide) private var isWide
@@ -91,6 +92,7 @@ struct EditorScreen: View {
         .sensoryFeedback(.error, trigger: model.problem) { _, problem in problem != nil }
         .onChange(of: tool) { model.isCropping = tool == .crop }
         .onChange(of: placesLight) { model.isPlacingLight = placesLight }
+        .onChange(of: showsHistogram, initial: true) { model.showsTones = showsHistogram }
     }
 
     private var chosenLayer: LensLayer? {
@@ -148,6 +150,8 @@ struct EditorScreen: View {
                 }
                 .disabled(clipboard.edit == nil)
                 Divider()
+                Toggle("Histogram", systemImage: "chart.bar.fill", isOn: $showsHistogram)
+                Divider()
                 Button("Clear all changes", systemImage: "eraser") { withAnimation { model.clear() } }
                     .disabled(model.edit == PhotoEdit() && model.paused.isEmpty)
                 if model.isChanged, !model.isMany {
@@ -194,11 +198,14 @@ struct EditorScreen: View {
                         systemImage: hasLargeCurve ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
                     ) { withAnimation(.snappy) { hasLargeCurve.toggle() } }
                         .labelStyle(.iconOnly)
+                        .contentTransition(.symbolEffect(.replace))
                         .font(.footnote.weight(.semibold))
+                        .foregroundStyle(hasLargeCurve ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                         .frame(width: 34, height: 34)
                         .background(.black.opacity(0.4), in: .circle)
                         .contentShape(.rect.inset(by: -5))
                         .buttonStyle(.plain)
+                        .sensoryFeedback(.selection, trigger: hasLargeCurve)
                         .offset(x: 42)
                 }
                 .padding(.bottom, 10)
@@ -249,6 +256,12 @@ struct EditorScreen: View {
                 width: space.size.width + covered.leading + covered.trailing,
                 height: space.size.height + covered.top + covered.bottom
             )
+            .overlay(alignment: .topLeading) {
+                if showsHistogram, tool != .crop, let tones = model.tones {
+                    Histogram(tones: tones).padding(.top, covered.top + 8).padding(.leading, covered.leading + 12).transition(.opacity)
+                }
+            }
+            .animation(.snappy, value: showsHistogram)
             .overlay(alignment: .top) {
                 if showsOriginal {
                     Text("Original").font(.footnote.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6).glassEffect()

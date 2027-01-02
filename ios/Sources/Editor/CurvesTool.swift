@@ -26,16 +26,52 @@ enum CurveChannel: String, CaseIterable, Identifiable {
     }
 }
 
-/// The curve of a photo, with its histogram behind it.
+/// How much of the photo is how bright, in its three colors. Where all of them overlap, it's gray.
+struct Histogram: View {
+    let tones: Tones
+
+    var body: some View {
+        ZStack {
+            Hills(heights: tones.red).fill(Color(red: 0.68, green: 0.12, blue: 0.12))
+            Hills(heights: tones.green).fill(Color(red: 0.1, green: 0.58, blue: 0.14)).blendMode(.plusLighter)
+            Hills(heights: tones.blue).fill(Color(red: 0.1, green: 0.2, blue: 0.68)).blendMode(.plusLighter)
+        }
+        .compositingGroup()
+        .clipShape(.rect(cornerRadius: 4))
+        .padding(6)
+        .frame(width: 124, height: 62)
+        .background(.black.opacity(0.5), in: .rect(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.15), lineWidth: 0.5) }
+        .allowsHitTesting(false)
+        .accessibilityElement()
+        .accessibilityLabel("Histogram")
+    }
+}
+
+private struct Hills: Shape {
+    let heights: [Double]
+
+    func path(in frame: CGRect) -> Path {
+        Path { path in
+            let step = frame.width / Double(max(1, heights.count - 1))
+            path.move(to: CGPoint(x: 0, y: frame.height))
+            for (index, height) in heights.enumerated() { path.addLine(to: CGPoint(x: Double(index) * step, y: frame.height * (1 - height))) }
+            path.addLine(to: CGPoint(x: frame.width, y: frame.height))
+            path.closeSubpath()
+        }
+    }
+}
+
+/// The curve of a photo, with what goes into it behind it, if wanted.
 struct PhotoCurve: View {
     let model: EditorModel
     let channel: CurveChannel
     let scale: Double
     var height: Double?
-    @AppStorage("showsTones") private var showsTones = true
+    @AppStorage("showsCurveTones") private var showsTones = false
 
     private var tones: [Double]? {
-        guard showsTones, let tones = model.tones else { return nil }
+        guard showsTones, let tones = model.curveTones else { return nil }
         return switch channel {
         case .all: tones.light
         case .red: tones.red
@@ -49,16 +85,16 @@ struct PhotoCurve: View {
             curve: Binding { model.edit[keyPath: channel.path] } set: { model.edit[keyPath: channel.path] = $0 },
             channel: channel, tones: tones, scale: scale, height: height
         )
-        .task(id: showsTones ? model.tonesSource : nil) { if showsTones { await model.countTones() } }
+        .task(id: showsTones ? model.curveTonesSource : nil) { if showsTones { await model.countCurveTones() } }
     }
 }
 
-/// Shows or hides the histogram, for every photo.
+/// Shows or hides the histogram behind the curve, for every photo.
 struct TonesButton: View {
-    @AppStorage("showsTones") private var showsTones = true
+    @AppStorage("showsCurveTones") private var showsTones = false
 
     var body: some View {
-        Button("Histogram", systemImage: "chart.bar.fill") { withAnimation(.snappy) { showsTones.toggle() } }
+        Button("Histogram behind the curve", systemImage: "chart.bar.fill") { withAnimation(.snappy) { showsTones.toggle() } }
             .labelStyle(.iconOnly)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(showsTones ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
@@ -135,20 +171,6 @@ struct CurveGraph: View {
             guard let index = curve.points.firstIndex(where: { abs($0.x - 0.5) < 0.03 }) ?? curve.add(at: 0.5) else { return }
             let point = curve.points[index]
             curve.move(index, to: .init(point.x, point.y + (direction == .increment ? 0.05 : -0.05)))
-        }
-    }
-
-    private struct Hills: Shape {
-        let heights: [Double]
-
-        func path(in frame: CGRect) -> Path {
-            Path { path in
-                let step = frame.width / Double(max(1, heights.count - 1))
-                path.move(to: CGPoint(x: 0, y: frame.height))
-                for (index, height) in heights.enumerated() { path.addLine(to: CGPoint(x: Double(index) * step, y: frame.height * (1 - 0.92 * height))) }
-                path.addLine(to: CGPoint(x: frame.width, y: frame.height))
-                path.closeSubpath()
-            }
         }
     }
 

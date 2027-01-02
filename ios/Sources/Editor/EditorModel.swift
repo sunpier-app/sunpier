@@ -246,28 +246,57 @@ final class EditorModel {
 
     // MARK: - Histogram
 
-    /// What is behind the curve. It stays while the next one is counted.
+    /// How bright the photo is with everything done to it. It stays while the next one is counted.
     private(set) var tones: Tones?
+    private var counting: Task<Void, Never>?
+
+    /// Only counted while it's on screen.
+    var showsTones = false {
+        didSet { countTones() }
+    }
+
+    /// Counts the newest change, and skips the ones it can't keep up with. The frame isn't part of the photo.
+    private func countTones() {
+        guard showsTones, counting == nil, small != nil else { return }
+        counting = Task {
+            var counted: Shown?
+            while showsTones, let small {
+                var now = Shown(edit: edit, isWhole: false, place: drawnFor)
+                now.edit.frame = Frame()
+                guard now != counted else { break }
+                let (edit, grade, context) = (now.edit, await currentGrade(), self.context)
+                let new = await Task.detached(priority: .userInitiated) {
+                    Tones(of: edit.apply(to: small.fitted(to: 400), grade: grade), with: context)
+                }.value
+                if let new, now.place == drawnFor { tones = new }
+                counted = now
+            }
+            counting = nil
+        }
+    }
+
+    /// What is behind the curve. It stays while the next one is counted.
+    private(set) var curveTones: CurveTones?
 
     /// All that changes it. The curves of single colors don't, and come last.
-    struct TonesSource: Equatable { let color: ColorEdit, crop: Crop, place: Int }
+    struct CurveTonesSource: Equatable { let color: ColorEdit, crop: Crop, place: Int }
 
-    var tonesSource: TonesSource? {
+    var curveTonesSource: CurveTonesSource? {
         guard phase == .ready else { return nil }
         var color = edit.color
         color.curves = Curves(all: color.curves.all)
-        return TonesSource(color: color, crop: edit.crop, place: drawnFor)
+        return CurveTonesSource(color: color, crop: edit.crop, place: drawnFor)
     }
 
-    func countTones() async {
+    func countCurveTones() async {
         // While a slider moves, only now and then.
         try? await Task.sleep(for: .seconds(0.08))
-        guard !Task.isCancelled, let wanted = tonesSource, let small else { return }
+        guard !Task.isCancelled, let wanted = curveTonesSource, let small else { return }
         let context = self.context
         let counted = await Task.detached(priority: .userInitiated) {
-            Tones(of: wanted.crop.apply(to: small), after: wanted.color, with: context)
+            CurveTones(of: wanted.crop.apply(to: small), after: wanted.color, with: context)
         }.value
-        if !Task.isCancelled { tones = counted }
+        if !Task.isCancelled { curveTones = counted }
     }
 
     // MARK: - Auto
@@ -449,6 +478,7 @@ final class EditorModel {
     /// Draws the newest change, and skips the ones it can't keep up with.
     private func draw(again: Bool = false) {
         if again { turn += 1 }
+        countTones()
         guard drawing == nil, small != nil else { return }
         drawing = Task {
             var drawn: (Shown, Int)?

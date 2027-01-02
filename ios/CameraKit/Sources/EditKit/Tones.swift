@@ -1,8 +1,41 @@
 import CoreImage
 import Foundation
 
-/// A histogram: how much of a photo is how bright, from black on the left to white. Each list goes from 0 to 1.
+/// A histogram: how much of a photo is how bright in each color, from black on the left to white. Each list goes from 0 to 1.
 public struct Tones: Equatable, Sendable {
+    public let red: [Double]
+    public let green: [Double]
+    public let blue: [Double]
+
+    public init?(of photo: CIImage, with context: CIContext) {
+        let pixels = photo.pixels(longestSide: 200, with: context)
+        guard !pixels.isEmpty else { return nil }
+        self.init(pixels)
+    }
+
+    init(_ pixels: [SIMD3<Float>], parts: Int = 64) {
+        var counts = [[Double]](repeating: [Double](repeating: 0, count: parts), count: 3)
+        for pixel in pixels {
+            for color in 0..<3 { counts[color][min(parts - 1, max(0, Int(pixel[color] * Float(parts))))] += 1 }
+        }
+        let soft = counts.map(Self.softened)
+        // As high as there is room, and the same for all, so that the colors can be compared.
+        // Pure black and white don't count for it, since a burnt-out sky would flatten all the rest.
+        let inner = soft.flatMap { $0.dropFirst(2).dropLast(2) }.max() ?? 0
+        let highest = inner > 0 ? inner : soft.joined().max() ?? 0
+        let lists = highest > 0 ? soft.map { $0.map { min(1, $0 / highest) } } : soft
+        (red, green, blue) = (lists[0], lists[1], lists[2])
+    }
+
+    private static func softened(_ counts: [Double]) -> [Double] {
+        counts.indices.map { index in
+            (counts[max(0, index - 1)] + 2 * counts[index] + counts[min(counts.count - 1, index + 1)]) / 4
+        }
+    }
+}
+
+/// What goes into the curves, to see where to pull them. So it only moves with what comes before them.
+public struct CurveTones: Equatable, Sendable {
     /// What the light curve gets, so before it.
     public let light: [Double]
     /// What the color curves get, so after the light curve.

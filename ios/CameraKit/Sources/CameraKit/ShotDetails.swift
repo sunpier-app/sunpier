@@ -13,6 +13,7 @@ public struct ShotDetails: Equatable, Sendable {
     public private(set) var fullFrameFocalLength: Int?
     /// In stops.
     public private(set) var compensation: Double?
+    public private(set) var hasFlash: Bool?
     /// Everything the file says, in groups.
     public private(set) var sections: [Section] = []
 
@@ -28,6 +29,8 @@ public struct ShotDetails: Equatable, Sendable {
         iso = photo[0x8827].flatMap(file.integer)
         focalLength = positive(0x920A)
         fullFrameFocalLength = photo[0xA405].flatMap(file.integer).flatMap { $0 > 0 ? $0 : nil }
+        // The first bit says whether it fired. The others say why.
+        hasFlash = photo[0x9209].flatMap(file.integer).map { $0 & 1 == 1 }
         compensation = photo[0x9204].flatMap { file.fraction($0) }
         let notes = MakerNotes(photo[0x927C], in: file)
         lens = photo[0xA434].flatMap(file.text)

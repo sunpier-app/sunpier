@@ -338,18 +338,10 @@ nonisolated enum PhotoLibrary {
         return known.merging(found) { $1 }
     }
 
-    /// The lens of each photo, for those whose file names one.
-    static func lenses(of assets: [String]) async -> [String: String] {
-        await exposures(of: assets).compactMapValues { $0.lens.isEmpty ? nil : $0.lens }
-    }
-
-    /// The ISO of each photo, for those whose file names one.
-    static func isos(of assets: [String]) async -> [String: Int] { await exposures(of: assets).compactMapValues(\.iso) }
-
-    private static let exposuresKey = "exposures"
+    private static let exposuresKey = "shots"
 
     /// What files say that Photos doesn't know. Every file is read only once.
-    private static func exposures(of assets: [String]) async -> [String: Exposure] {
+    static func exposures(of assets: [String]) async -> [String: Exposure] {
         var known = UserDefaults.standard.data(forKey: exposuresKey).flatMap { try? JSONDecoder().decode([String: Exposure].self, from: $0) } ?? [:]
         var isNew = false
         for asset in assets where known[asset] == nil {
@@ -358,7 +350,11 @@ nonisolated enum PhotoLibrary {
             // Empty when iCloud can't be reached, so it's tried again later.
             if file?.isEmpty == true { continue }
             let details = file.flatMap { ShotDetails($0) }
-            known[asset] = Exposure(lens: details?.lens?.trimmingCharacters(in: .whitespaces) ?? "", iso: details?.iso)
+            known[asset] = Exposure(
+                lens: details?.lens?.trimmingCharacters(in: .whitespaces) ?? "", iso: details?.iso, aperture: details?.aperture, seconds: details?.exposure,
+                focalLength: details?.fullFrameFocalLength.map(Double.init) ?? details?.focalLength,
+                hasFlash: details?.hasFlash,
+                compensation: details?.compensation)
             isNew = true
         }
         if isNew { UserDefaults.standard.set(try? JSONEncoder().encode(known), forKey: exposuresKey) }
@@ -366,9 +362,16 @@ nonisolated enum PhotoLibrary {
         return known.filter { wanted.contains($0.key) }
     }
 
-    private struct Exposure: Codable {
+    struct Exposure: Codable, Hashable {
+        /// Empty when the file doesn't name one.
         let lens: String
         let iso: Int?
+        let aperture: Double?
+        let seconds: Double?
+        /// As on a full-frame camera, so that all cameras can be compared. The lens's own when the file doesn't say that.
+        let focalLength: Double?
+        let hasFlash: Bool?
+        let compensation: Double?
     }
 
     /// Those that have a RAW, alone or next to a JPEG.
